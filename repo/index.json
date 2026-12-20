@@ -8,7 +8,7 @@
       "id": "super_batch_render",
       "name": "Super Batch Render",
       "tagline": "Render queue with naming templates, global and custom overrides",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "type": "add-on",
       "maintainer": "Adrien Delmas",
       "license": [
@@ -27,9 +27,9 @@
         "Render",
         "Pipeline"
       ],
-      "archive_url": "./super_batch_render-0.5.0.zip",
-      "archive_size": 36561,
-      "archive_hash": "sha256:0c5706aed9ba823dca37bd77142a34f9285c7d48b8ae5c3e22f960c92b5b5a8d"
+      "archive_url": "./super_batch_render-0.5.1.zip",
+      "archive_size": 37614,
+      "archive_hash": "sha256:48e0deaf89b6647e5752154ff5a56c6be4fddab79ecd5b8bed05588488b8eb24"
     }
   ]
 }

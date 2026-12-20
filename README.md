@@ -48,7 +48,8 @@ Blender then offers each new version as an update.
 - **Renders a snapshot** of the file as it is now (unsaved changes included), so you keep working.
 - **One Blender per GPU** (Naming & Output panel): one background Blender per NVIDIA GPU enabled in the Cycles
   preferences, each on its own card. Each Blender takes the next frame nobody has taken yet, so a faster
-  card renders more frames (a movie file is rendered by the first Blender alone).
+  card renders more frames (a movie file is rendered by the first Blender alone). If one crashes, the
+  others take back the frame it was on, and it is relaunched (up to 3 times) with its progress kept.
   Much faster than all GPUs on one frame when loading the scene costs more than sampling it. Every Blender
   loads the whole scene, so watch the RAM; untick GPUs in the Cycles preferences to start fewer.
 - One failing job no longer stops the queue; per-job error and a `worker.log` you can open.

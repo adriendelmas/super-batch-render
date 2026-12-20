@@ -15,7 +15,8 @@ from bpy_extras.io_utils import ExportHelper, ImportHelper
 from . import core
 
 WORKER = os.path.join(os.path.dirname(__file__), "worker.py")
-_run = {}  # procs, logs, statuses, status (pause file base), manifest, snapshot, start, stopped
+_run = {}  # procs, logs, statuses, status (pause file base), manifest, snapshot, start, stopped, launches, relaunches
+MAX_RELAUNCHES = 3  # per GPU worker, so a scene that always crashes ends instead of looping
 
 
 def _kill():
@@ -287,7 +288,7 @@ class SBR_OT_render(bpy.types.Operator):
                                      "(CUDA or OptiX): rendering with a single Blender")
             gpus = []
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-        procs, logs, statuses = [], [], []
+        procs, logs, statuses, launches = [], [], [], []
         if gpus:  # read by the workers, which must not depend on the saved preferences
             manifest["compute"] = context.preferences.addons["cycles"].preferences.compute_device_type
             manifest["claims"] = os.path.join(run_dir, "claims")  # one file per frame taken, see worker.claim
@@ -312,8 +313,10 @@ class SBR_OT_render(bpy.types.Operator):
                 cmd += [statuses[-1], str(part), str(len(gpus)), status_path + ".pause"]
             if os.path.exists(statuses[-1]):
                 os.remove(statuses[-1])
-            procs.append(subprocess.Popen(cmd, stdout=logs[-1], stderr=subprocess.STDOUT, creationflags=flags, env=env))
-        _run.update(procs=procs, logs=logs, statuses=statuses, status=status_path, manifest=manifest,
+            launches.append(dict(args=cmd, stdout=logs[-1], stderr=subprocess.STDOUT, creationflags=flags, env=env))
+            procs.append(subprocess.Popen(**launches[-1]))
+        _run.update(procs=procs, logs=logs, statuses=statuses, status=status_path, manifest=manifest, launches=launches,
+                    relaunches=[0] * len(procs),
                     snapshot=snapshot, is_copy=s.use_snapshot, start=time.time(), stopped=False)
         bpy.app.timers.register(_poll, first_interval=1.0)
         return {'FINISHED'}
@@ -342,6 +345,13 @@ def _poll():
         elapsed = time.time() - _run["start"]
         if s.done:
             s.eta = time.strftime("%H:%M:%S", time.gmtime(elapsed / s.done * (s.total - s.done)))
+    if len(procs) > 1 and not _run["stopped"]:
+        for k, proc in enumerate(procs):
+            # a per-GPU Blender that crashed: start it again, it keeps its progress and takes the frames left
+            if proc.poll() not in (None, 0) and _run["relaunches"][k] < MAX_RELAUNCHES:
+                _run["relaunches"][k] += 1
+                print(f"[Super Batch Render] GPU worker {k} exited with code {proc.returncode}, relaunching")
+                procs[k] = subprocess.Popen(**_run["launches"][k])
     finished = all(p.poll() is not None for p in procs)
     if finished:
         for log in _run["logs"]:
