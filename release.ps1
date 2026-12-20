@@ -1,6 +1,6 @@
 # Build the extension zip into repo/ and regenerate repo/index.json (the URL Blender reads).
 # Usage: bump `version` in super_batch_render/blender_manifest.toml, run .\release.ps1, then commit and push.
-param([string]$Blender = "E:\Program Files\Blender Foundation\Blender 5.2\blender.exe")
+param([string]$Blender = "E:\BLENDER\Blender 5.3\blender.exe")
 Set-Location $PSScriptRoot
 
 $repo = New-Item -ItemType Directory -Force "$PSScriptRoot\repo"

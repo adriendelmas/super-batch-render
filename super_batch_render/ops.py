@@ -3,6 +3,7 @@
 import atexit
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -289,6 +290,9 @@ class SBR_OT_render(bpy.types.Operator):
         procs, logs, statuses = [], [], []
         if gpus:  # read by the workers, which must not depend on the saved preferences
             manifest["compute"] = context.preferences.addons["cycles"].preferences.compute_device_type
+            manifest["claims"] = os.path.join(run_dir, "claims")  # one file per frame taken, see worker.claim
+            shutil.rmtree(manifest["claims"], ignore_errors=True)
+            os.makedirs(manifest["claims"])
             with open(manifest_path, "w", encoding="utf-8") as f:
                 json.dump(manifest, f, indent=1)
         for part, gpu in enumerate(gpus or [None]):

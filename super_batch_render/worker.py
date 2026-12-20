@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Background render worker, run as:
 #   blender -b snapshot.blend --python worker.py -- manifest.json status.json [part parts pause_file]
-# With `part parts`, this worker is one of `parts` Blenders (one per GPU) and renders every
-# `parts`-th frame starting at the `part`-th: together they cover each frame exactly once.
+# With `part parts`, this worker is one of `parts` Blenders (one per GPU). They share the frames
+# dynamically: each one claims the next free frame (an exclusive file in the manifest's "claims"
+# folder), so a faster GPU simply renders more frames.
 # Standalone on purpose (bpy + stdlib only): the main process compiles every
 # override into plain (root, rna_path, value) operations, this script only applies them.
 # Architecture (manifest + status file + pause signal) adapted from RenderCue by Usama Bin Shahid.
@@ -92,7 +93,19 @@ def frame_filepath(template, frame):
     return re.sub(r"#+", lambda m: str(frame).zfill(len(m.group(0))), template)
 
 
-def run_job(job):
+def claim(index, frame):
+    """True if this worker takes the frame. Single worker: always. Per-GPU: the first to create the claim file."""
+    if PARTS == 1:
+        return True
+    # ponytail: a worker that crashes mid-frame keeps its claim, so that one frame stays unrendered this run
+    try:
+        os.close(os.open(os.path.join(MANIFEST["claims"], f"{index}_{frame}"), os.O_CREAT | os.O_EXCL))
+        return True
+    except FileExistsError:
+        return False
+
+
+def run_job(index, job):
     scene = bpy.data.scenes.get(job["scene"])
     if scene is None:
         raise RuntimeError(f"Scene '{job['scene']}' not found")
@@ -104,22 +117,24 @@ def run_job(job):
             except Exception as e:
                 log(f"WARNING override '{path}' = {value!r} skipped: {e}")
         os.makedirs(os.path.dirname(job["filepath"]), exist_ok=True)
-        if job["mode"] == "ANIM":
+        movie = getattr(scene.render, "is_movie_format", False)
+        if job["mode"] == "ANIM" and (PARTS == 1 or movie):
+            if PART:
+                return  # one movie file cannot be shared: the first Blender renders it alone
             set_path(scene, "scene", "render.filepath", job["filepath"], undo)
-            if PARTS > 1 and getattr(scene.render, "is_movie_format", False):
-                if PART:
-                    return  # one movie file cannot be shared: the first Blender renders it alone
-            elif PARTS > 1:
-                start, step = scene.frame_start + PART * scene.frame_step, scene.frame_step
-                if start > scene.frame_end:
-                    return  # fewer frames than Blenders
-                set_path(scene, "scene", "frame_start", start, undo)
-                set_path(scene, "scene", "frame_step", step * PARTS, undo)
             bpy.ops.render.render(animation=True, scene=scene.name)
         else:
-            for frame in job["frames"][PART::PARTS]:
+            set_path(scene, "scene", "render.filepath", job["filepath"], undo)
+            for frame in job["frames"]:
+                if not claim(index, frame):
+                    continue
+                scene.render.filepath = job["filepath"]
+                # write_still ignores Overwrite off, an animation render does not: match it
+                if not scene.render.use_overwrite and os.path.exists(scene.render.frame_path(frame=frame)):
+                    state["jobs"][index]["done"] += 1
+                    continue
                 scene.frame_set(frame)
-                set_path(scene, "scene", "render.filepath", frame_filepath(job["filepath"], frame), undo)
+                scene.render.filepath = frame_filepath(job["filepath"], frame)
                 bpy.ops.render.render(write_still=True, scene=scene.name)
     finally:
         restore(undo)
@@ -149,7 +164,7 @@ def main():
         write_status()
         log(f"Job {i + 1}/{len(MANIFEST['jobs'])}: {job['name']} -> {job['filepath']}")
         try:
-            run_job(job)
+            run_job(i, job)
             js["state"] = "COMPLETED"
         except Exception as e:
             js["state"] = "FAILED"
